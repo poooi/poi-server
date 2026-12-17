@@ -1,6 +1,7 @@
 import { type FastifyPluginAsync } from 'fastify'
 
 import { sendResult, toAppRequest } from '../../../http/fastify'
+import { registerReportCors } from './cors'
 import { mongoV2Actions } from './v2.mongo.actions'
 
 export type ReportV2Actions = typeof mongoV2Actions
@@ -13,6 +14,8 @@ export const registerReportV2Routes: FastifyPluginAsync<ReportV2RouteOptions> = 
   app,
   options,
 ) => {
+  registerReportCors(app)
+
   const {
     aaci,
     battleApi,

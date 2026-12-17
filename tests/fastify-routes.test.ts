@@ -84,6 +84,52 @@ describe('Fastify route adapters', () => {
     expect(statusBadgeResponse.body).toContain('service')
   })
 
+  test('allows extension preflights and report submissions only on POST routes', async () => {
+    const dropShip = vi.fn(async () => ok())
+    const app = createApp({ disableLogger: true, reportV2Actions: { ...mongoV2Actions, dropShip } })
+    const url = '/api/report/v2/drop_ship'
+    const firefox = 'moz-extension://6b3c3a52-4b1c-4c5e-9a3e-6b6b6b6b0002'
+    const chrome = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop'
+    const preflight = (path: string, origin: string, method = 'POST') =>
+      app.inject({
+        method: 'OPTIONS',
+        url: path,
+        headers: {
+          origin,
+          'access-control-request-method': method,
+          'access-control-request-headers': 'content-type,x-reporter',
+        },
+      })
+
+    const response = await preflight(url, firefox)
+    expect(response.statusCode).toBe(204)
+    expect(response.headers).toMatchObject({
+      'access-control-allow-origin': firefox,
+      'access-control-allow-methods': 'POST',
+      'access-control-allow-headers': 'Content-Type, X-Reporter',
+    })
+    expect(response.headers['access-control-allow-credentials']).toBeUndefined()
+    expect(dropShip).not.toHaveBeenCalled()
+    const v3 = await preflight('/api/report/v3/quest', chrome)
+    expect(v3.headers['access-control-allow-origin']).toBe(chrome)
+
+    for (const path of ['/api/status', '/api/report/v3/known_quests', '/api/report/v2/missing']) {
+      expect((await preflight(path, firefox)).statusCode).toBe(404)
+    }
+    const wrongMethod = await preflight(url, firefox, 'DELETE')
+    expect(wrongMethod.headers['access-control-allow-origin']).toBeUndefined()
+    for (const origin of [firefox, chrome, 'https://example.org', firefox + '.example.org']) {
+      const allowed = origin === firefox || origin === chrome
+      const options = await preflight(url, origin)
+      const post = await app.inject({ method: 'POST', url, headers: { origin } })
+      expect(post.statusCode).toBe(200)
+      for (const result of [options, post]) {
+        expect(result.headers['access-control-allow-origin']).toBe(allowed ? origin : undefined)
+      }
+    }
+    await app.close()
+  })
+
   test('routes reports through the supplied backend action set', async () => {
     const createShip = vi.fn(async () => ok({ backend: 'test' }))
     const app = Fastify({ logger: false })
